@@ -152,4 +152,226 @@ function drawChart(count) {
     }
 
 
+//2nd half finished
+
+function initializeDirectory() {
+const sector = el('sector');
+const industries = [...new Set(companies.map((company) => company[2]))].sort();
+for (const industry of industries) {
+const option = document.createElement('option');
+option.value = industry;
+option.textContent = industry;
+sector.append(option);}
+sector.addEventListener('change', renderCompanies);
+el('companySearch').addEventListener('input', renderCompanies);
+renderCompanies();}
+function renderCompanies() {//renderCompanies() display the companies
+const term = el('companySearch').value.trim().toLowerCase();
+const industry = el('sector').value;
+const container = el('companyList');
+container.replaceChildren();
+const matches = companies.filter((company) => {
+const sectorMatches = industry === 'all' || company[2] === industry;
+const textMatches = company[0].toLowerCase().includes(term) ||
+company[1].toLowerCase().includes(term);
+return sectorMatches && textMatches;
+});
+for (const [ticker, name, category] of matches) {
+const button = document.createElement('button');
+const title = document.createElement('strong');//Strong make the title bold
+const detail = document.createElement('small');
+button.type = 'button';
+button.className = 'company-item';
+title.textContent = ticker + ' · ' + name;
+detail.textContent = category;
+button.append(title, detail);
+button.addEventListener('click', () => {
+el('symbol').value = ticker;
+setView('analysis');
+loadStock();});
+container.append(button);
+}
+if (matches.length === 0) {
+container.textContent = 'No companies match your search.';
+}
+}
+function addChat(message, role) {//chatbot
+const item = document.createElement('div');
+item.className = 'chatmsg ' + role;
+item.textContent = message;
+el('chatMessages').append(item);
+el('chatMessages').scrollTop = el('chatMessages').scrollHeight;
+}
+function advisorReply(question) {
+const text = question.toLowerCase();
+const caution = 'Educational information only; not personalized financial
+advice or a trade recommendation.';
+if (/hello|^hi\b|help/.test(text)) {
+return 'Ask about buying, selling, holding, risk, or moving averages. Load
+a stock for company-specific observations. '
++ caution;
+}
+if (!latest) {
+return 'Load a stock first to receive historical-data analysis. ' +
+caution;}
+const price = Number(latest.price);
+const average = Number(latest.sma20);
+const percent = Number(latest.changePercent);
+const relation = price > average ? 'above' : price < average ? 'below' : 'equal
+to';
+const snapshot = latest.symbol + ' closed at ' + money(price) + ' on ' +
+latest.asOf + ', '
++ relation + ' its moving average (' + money(average) + '). Previous-session
+change: '
++ (Number.isFinite(percent) ? percent.toFixed(2) + '%' : 'unavailable') + '.';
+if (/buy|purchase|entry|invest/.test(text)) {
+return snapshot + '\nBUY CHECKLIST: Examine valuation, earnings, financial
+health, diversification, and downside risk. A rising trend alone is not a reason to
+buy.\n' + caution;
+}
+if (/sell|exit|profit|stop.loss/.test(text)) {
+return snapshot + '\nSELL CHECKLIST: Revisit your investment thesis,
+concentration, taxes, and liquidity needs. A falling trend alone is not a reason to
+sell.\n' + caution;
+}
+if (/hold|wait/.test(text)) {
+return snapshot + '\nHOLD CHECKLIST: Reassess investment objectives,
+fundamentals, risk tolerance, and time horizon.\n' + caution;
+}
+if (/risk|safe|loss|volatil|diversif/.test(text)) {
+return snapshot +
+'\nRISKS: Prices can fall unexpectedly. Consider company fundamentals,
+volatility, concentration, and the limits of delayed data.\n' + caution;
+}
+if (/trend|average|sma|technical|predict|forecast|up|down/.test(text)) {
+return snapshot + '\nTREND: ' + latest.trend + '. The moving average is a
+historical indicator, not a reliable future-price forecast.\n' + caution;
+}//From 361<- will be in the Canvas and also CSS
+return snapshot + '\nAsk about buying, selling, holding, risk, or the
+historical trend. ' + caution;
+}
+// Accept either the original ForecastService JSON or the simpler
+ForecastController JSON.
+function normalizePredictions(result, lastDate) {
+const entries = Array.isArray(result.predictions)
+? result.predictions
+: Array.isArray(result.forecast)
+? result.forecast
+: [];
+const start = new Date(lastDate + 'T12:00:00');
+let cursor = new Date(start);
+function nextWeekday() {
+do {
+cursor.setDate(cursor.getDate() + 1);
+} while (cursor.getDay() === 0 || cursor.getDay() === 6);
+const year = cursor.getFullYear();
+const month = String(cursor.getMonth() + 1).padStart(2, '0');
+const day = String(cursor.getDate()).padStart(2, '0');
+return year + '-' + month + '-' + day;
+}
+return entries.map((entry) => {
+const date = nextWeekday();
+const rawPrice = entry.predictedClose ?? entry.predictedPrice;
+const price = rawPrice === null || rawPrice === undefined || rawPrice ===
+''
+? NaN
+: Number(rawPrice);
+return {
+date: entry.date || date,
+predictedClose: Number.isFinite(price) ? price : null
+};
+});
+}
+function buildForecastTable(predictions) {
+const table = document.createElement('table');
+table.className = 'prediction-table';
+const heading = document.createElement('tr');
+for (const title of ['Future session', 'Predicted closing price']) {
+const cell = document.createElement('th');
+cell.textContent = title;
+heading.append(cell);
+}
+table.append(heading);
+for (const prediction of predictions) {
+const row = document.createElement('tr');
+const dateCell = document.createElement('td');
+const priceCell = document.createElement('td');
+dateCell.textContent = prediction.date;
+priceCell.textContent = money(prediction.predictedClose);
+row.append(dateCell, priceCell);
+table.append(row);
+}
+el('forecastTable').replaceChildren(table);
+}
+function drawForecast(predictions) {
+if (typeof Chart === 'undefined') {
+throw new Error('Chart.js did not load. Check your internet connection.');
+}
+const history = latest.points.slice(-30);
+const labels = history.map((point) =>
+point.date).concat(predictions.map((point) => point.date));
+const actual = history.map((point) =>
+Number(point.close)).concat(Array(predictions.length).fill(null));
+const predicted = Array(history.length - 1).fill(null)
+.concat([Number(history[history.length - 1].close)])
+.concat(predictions.map((point) => point.predictedClose));
+if (forecastChart) {
+forecastChart.destroy();
+}
+forecastChart = new Chart(el('forecastChart'), {
+type: 'line',
+data: {
+labels: labels,
+datasets: [
+{
+label: 'Historical close',
+data: actual,
+borderColor: '#40d9a5',
+pointRadius: 0,
+borderWidth: 2
+},
+{
+label: 'Experimental forecast',
+data: predicted,
+borderColor: '#f2b66d',
+borderDash: [7, 4],
+pointRadius: 3,
+borderWidth: 2
+}
+]
+},
+options: {
+responsive: true,
+maintainAspectRatio: false,
+plugins: {
+legend: { labels: { color: '#b7c7dd' } }
+},
+scales: {
+x: {
+ticks: { color: '#8194af', maxTicksLimit: 8 },
+grid: { display: false }
+},
+y: {
+ticks: { color: '#8194af' },
+grid: { color: '#23334a' }
+}
+}
+}
+});
+}
+async function generateForecast() {
+if (!latest) {
+el('forecastStatus').textContent = 'Load a stock first.';
+return;
+}
+const symbol = latest.symbol;
+const days = Number(el('forecastDays').value);
+el('predictButton').disabled = true;
+el('forecastStatus').textContent = 'Calculating forecast...';
+try {
+const url = '/api/forecast/' + encodeURIComponent(symbol) + '?days=' +
+days;
+const response = await fetch(url);
+
+
 }
